@@ -29,7 +29,7 @@ export async function searchRemoteJobs(query: string, signal: AbortSignal): Prom
   const combined: RemoteJob[] = [];
 
   // 1. Fetch real corporate & startup jobs from The Muse (CORS-enabled, no API key)
-  const musePages = q ? [1, 2, 3, 4] :;
+  const musePages = Array.from({ length: q ? 4 : 2 }, (_, i) => i + 1);
   const museResults = await Promise.allSettled(
     musePages.map((page) =>
       fetch(`https://themuse.com{page}`, { signal }).then((r) =>
