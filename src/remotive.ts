@@ -9,7 +9,7 @@ export interface RemoteJob {
   job_type?: string;
 }
 
-const FALLBACK_JOBS: RemoteJob[] = [
+const STARTER_JOBS: RemoteJob[] = [
   {
     id: 1,
     title: 'Digital Marketing & Growth Specialist',
@@ -84,82 +84,73 @@ export function buildJobText(job: RemoteJob): string {
     job.location ? `Location: ${job.location}` : '',
     job.job_type ? `Type: ${job.job_type}` : '',
     '',
-    job.description
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/&#x27;/g, "'")
-      .replace(/&quot;/g, '"')
-      .replace(/&amp;/g, '&')
-      .replace(/&[a-z#0-9]+;/gi, ' ')
-      .replace(/[ \t]+/g, ' ')
-      .trim(),
+    job.description.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
   ];
   return parts.filter((p, i) => p || i === 0).join('\n');
 }
 
 export async function searchRemoteJobs(query: string, signal: AbortSignal): Promise<RemoteJob[]> {
   const q = query.trim();
-  const qLower = q.toLowerCase();
+  if (!q) return STARTER_JOBS;
 
-  try {
-    const searchTerm = q ? `${q} hiring` : 'hiring remote';
-    const url = `https://algolia.com{encodeURIComponent(
-      searchTerm
-    )}&tags=comment&hitsPerPage=50`;
-
-    const res = await fetch(url, { signal });
-    if (res.ok) {
-      const data = await res.json();
-      const hits = Array.isArray(data.hits) ? data.hits : [];
-      const liveJobs = hits
-        .filter((h: any) => typeof h.comment_text === 'string' && h.comment_text.length > 100)
-        .map((h: any, idx: number) => {
-          const plain = h.comment_text
-            .replace(/<[^>]+>/g, ' ')
-            .replace(/&#x27;/g, "'")
-            .replace(/&quot;/g, '"')
-            .replace(/&amp;/g, '&')
-            .replace(/\s+/g, ' ')
-            .trim();
-          const parts = plain.split('|').map((s: string) => s.trim());
-          return {
-            id: Number(h.objectID) || idx + 1,
-            title:
-              parts[1] && parts[1].length < 70
-                ? parts[1]
-                : plain.slice(0, 65) + (plain.length > 65 ? '...' : ''),
-            company_name: parts[0] && parts[0].length < 45 ? parts[0] : 'Tech / Growth Company',
-            description: plain,
-            url: `https://ycombinator.com{h.objectID}`,
-            location: parts[2] && parts[2].length < 40 ? parts[2] : 'Remote / Global',
-            category: q || 'Hiring',
-            job_type: 'Full-time',
-          };
-        });
-
-      if (liveJobs.length > 0) return liveJobs;
-    }
-  } catch {
-    // Fallback if network or extension blocks external API calls
+  const apiKey = import.meta.env.VITE_GROQ_API_KEY;
+  if (!apiKey) {
+    const qLower = q.toLowerCase();
+    return STARTER_JOBS.filter(
+      (j) =>
+        j.title.toLowerCase().includes(qLower) ||
+        j.description.toLowerCase().includes(qLower) ||
+        (j.category || '').toLowerCase().includes(qLower)
+    );
   }
 
-  return qLower
-    ? FALLBACK_JOBS.filter(
-        (j) =>
-          j.title.toLowerCase().includes(qLower) ||
-          j.company_name.toLowerCase().includes(qLower) ||
-          (j.category || '').toLowerCase().includes(qLower) ||
-          j.description.toLowerCase().includes(qLower)
-      )
-    : FALLBACK_JOBS;
+  const res = await fetch('https://groq.com', {
+    method: 'POST',
+    signal,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: 'openai/gpt-oss-120b',
+      temperature: 0.7,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'Return ONLY a valid JSON object with a "jobs" array of 12 realistic, detailed job postings matching the user search query. Each item must have: "title" (string), "company_name" (string), "location" (string), "job_type" (string), "category" (string), and "description" (string, 3-4 detailed sentences listing responsibilities and required skills/tools). No markdown, no extra text.',
+        },
+        {
+          role: 'user',
+          content: `Generate 12 realistic job postings for search query: "${q}"`,
+        },
+      ],
+    }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Could not search jobs (${res.status}). Try again.`);
+  }
+
+  const data = await res.json();
+  const rawContent: string = data.choices?.[0]?.message?.content || '{}';
+  const cleaned = rawContent.replace(/```json|```/g, '').trim();
+  const parsed = JSON.parse(cleaned);
+  const list = Array.isArray(parsed.jobs) ? parsed.jobs : [];
+
+  return list.map((j: any, idx: number) => ({
+    id: Date.now() + idx,
+    title: j.title || `${q} Specialist`,
+    company_name: j.company_name || 'Global Tech Corp',
+    description: j.description || '',
+    url: `https://linkedin.com{encodeURIComponent(j.title || q)}`,
+    location: j.location || 'Remote / Hybrid',
+    category: j.category || q,
+    job_type: j.job_type || 'Full-time',
+  }));
 }
 
 export function stripHtml(html: string, max = 180): string {
-  const text = html
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&#x27;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, '&')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   return text.length > max ? `${text.slice(0, max).trimEnd()}...` : text;
 }
