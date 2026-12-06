@@ -21,30 +21,10 @@ export function buildJobText(job: RemoteJob): string {
 }
 
 export async function searchRemoteJobs(query: string, signal: AbortSignal): Promise<RemoteJob[]> {
-  const topic = query.trim() || 'marketing, data analysis, banking, business, and tech';
+  const topic = query.trim();
+  const url = topic ? `/api/groq?q=${encodeURIComponent(topic)}` : '/api/groq';
 
-  const res = await fetch('/api/groq', {
-    method: 'POST',
-    signal,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'openai/gpt-oss-120b',
-      temperature: 0.7,
-      response_format: { type: 'json_object' },
-      messages: [
-        {
-          role: 'system',
-          content:
-            'Output ONLY a JSON object with a "jobs" array of 15 realistic job postings matching the user search query. Each item must have: "title", "company_name", "location", "job_type", "category", and "description" (3-4 detailed sentences with responsibilities and required skills).',
-        },
-        {
-          role: 'user',
-          content: `Generate 15 realistic job postings for: "${topic}"`,
-        },
-      ],
-    }),
-  });
-
+  const res = await fetch(url, { signal });
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
     throw new Error(`Server error ${res.status}: ${errText.slice(0, 120)}`);
@@ -61,7 +41,7 @@ export async function searchRemoteJobs(query: string, signal: AbortSignal): Prom
     title: j.title || 'Specialist Role',
     company_name: j.company_name || 'Global Company',
     description: j.description || '',
-    url: `https://linkedin.com{encodeURIComponent(j.title || topic)}`,
+    url: `https://linkedin.com{encodeURIComponent(j.title || topic || 'Jobs')}`,
     location: j.location || 'Remote / Hybrid',
     category: j.category || 'General',
     job_type: j.job_type || 'Full-time',
