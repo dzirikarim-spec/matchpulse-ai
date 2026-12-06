@@ -1,99 +1,97 @@
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const query = (searchParams.get('search') || '').trim().toLowerCase();
-
-  const headers = {
-    'User-Agent': 'MatchPulseAI/1.0',
-    Accept: 'application/json',
-  };
-
-  const [jobicyRes, arbeitnowRes, remotiveRes] = await Promise.allSettled([
-    fetch(
-      query
-        ? `https://jobicy.com{encodeURIComponent(query)}`
-        : 'https://jobicy.com',
-      { headers }
-    ),
-    fetch('https://arbeitnow.com', { headers }),
-    fetch(
-      query
-        ? `https://remotive.com{encodeURIComponent(query)}&limit=50`
-        : 'https://remotive.com',
-      { headers }
-    ),
-  ]);
+  const query = (searchParams.get('search') || '').trim();
 
   const combined: any[] = [];
 
-  if (jobicyRes.status === 'fulfilled' && jobicyRes.value.ok) {
-    try {
-      const jData = await jobicyRes.value.json();
-      if (Array.isArray(jData.jobs)) {
-        for (const j of jData.jobs) {
+  // Source 1: The Muse Public Jobs API (No key needed, works from Vercel, Marketing/Business/Tech/Data)
+  try {
+    const museUrl = query
+      ? `https://themuse.com{encodeURIComponent(
+          query.charAt(0).toUpperCase() + query.slice(1).toLowerCase()
+        )}`
+      : 'https://themuse.com';
+
+    const museRes = await fetch(museUrl);
+    if (museRes.ok) {
+      const mData = await museRes.json();
+      if (Array.isArray(mData.results)) {
+        for (const j of mData.results) {
           combined.push({
             id: Number(j.id) || Math.floor(Math.random() * 1000000),
-            title: j.jobTitle || 'Untitled Role',
-            company_name: j.companyName || 'Company',
-            description: j.jobDescription || j.jobExcerpt || '',
-            url: j.url || 'https://jobicy.com',
-            location: j.jobGeo || 'Remote',
-            category: Array.isArray(j.jobIndustry) && j.jobIndustry[0] ? j.jobIndustry[0] : 'Remote',
-            job_type: Array.isArray(j.jobType) && j.jobType[0] ? j.jobType[0] : 'Full-time',
+            title: j.name || 'Untitled Role',
+            company_name: j.company?.name || 'Company',
+            description: j.contents || '',
+            url: j.refs?.landing_page || 'https://themuse.com',
+            location: Array.isArray(j.locations) && j.locations[0] ? j.locations[0].name : 'Flexible / Remote',
+            category: Array.isArray(j.categories) && j.categories[0] ? j.categories[0].name : 'General',
+            job_type: Array.isArray(j.levels) && j.levels[0] ? j.levels[0].name : 'Full-time',
           });
         }
       }
-    } catch {}
-  }
+    }
 
-  if (arbeitnowRes.status === 'fulfilled' && arbeitnowRes.value.ok) {
-    try {
-      const aData = await arbeitnowRes.value.json();
-      if (Array.isArray(aData.data)) {
-        for (let i = 0; i < aData.data.length; i++) {
-          const a = aData.data[i];
-          const matchesQuery =
-            !query ||
-            (a.title || '').toLowerCase().includes(query) ||
-            (a.company_name || '').toLowerCase().includes(query) ||
-            (a.description || '').toLowerCase().includes(query) ||
-            (Array.isArray(a.tags) && a.tags.some((t: string) => t.toLowerCase().includes(query)));
+    // Also fetch general page 1 & 2 and filter by keyword if category didn't match
+    if (query && combined.length < 10) {
+      const [p1, p2] = await Promise.all([
+        fetch('https://themuse.com'),
+        fetch('https://themuse.com'),
+      ]);
+      const qLower = query.toLowerCase();
+      for (const r of [p1, p2]) {
+        if (r.ok) {
+          const d = await r.json();
+          if (Array.isArray(d.results)) {
+            for (const j of d.results) {
+              const hay = `${j.name || ''} ${j.company?.name || ''} ${j.contents || ''}`.toLowerCase();
+              if (hay.includes(qLower) && !combined.some((c) => c.id === j.id)) {
+                combined.push({
+                  id: Number(j.id) || Math.floor(Math.random() * 1000000),
+                  title: j.name || 'Untitled Role',
+                  company_name: j.company?.name || 'Company',
+                  description: j.contents || '',
+                  url: j.refs?.landing_page || 'https://themuse.com',
+                  location: Array.isArray(j.locations) && j.locations[0] ? j.locations[0].name : 'Flexible',
+                  category: Array.isArray(j.categories) && j.categories[0] ? j.categories[0].name : 'General',
+                  job_type: Array.isArray(j.levels) && j.levels[0] ? j.levels[0].name : 'Full-time',
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+  } catch {}
 
-          if (matchesQuery) {
+  // Source 2: Hacker News Hiring / Startup Jobs via Algolia (Thousands of real startup jobs)
+  try {
+    const hnQuery = query ? `${query} hiring` : 'hiring remote';
+    const hnRes = await fetch(
+      `https://algolia.com{encodeURIComponent(hnQuery)}&tags=comment&hitsPerPage=30`
+    );
+    if (hnRes.ok) {
+      const hnData = await hnRes.json();
+      if (Array.isArray(hnData.hits)) {
+        for (let i = 0; i < hnData.hits.length; i++) {
+          const h = hnData.hits[i];
+          const text: string = h.comment_text || '';
+          if (text.length > 120) {
+            const firstLine = text.replace(/<[^>]+>/g, ' ').split('|')[0].slice(0, 70).trim();
             combined.push({
-              id: 900000 + i,
-              title: a.title || 'Untitled Role',
-              company_name: a.company_name || 'Company',
-              description: a.description || '',
-              url: a.url || 'https://arbeitnow.com',
-              location: a.remote ? `Remote (${a.location})` : a.location || 'Europe / Remote',
-              category: Array.isArray(a.tags) && a.tags[0] ? a.tags[0] : 'General',
-              job_type: Array.isArray(a.job_types) && a.job_types[0] ? a.job_types[0] : 'Full-time',
+              id: 800000 + i,
+              title: firstLine || `${query || 'Startup'} Opportunity`,
+              company_name: 'YC / Startup Hiring',
+              description: text,
+              url: `https://ycombinator.com{h.objectID}`,
+              location: 'Remote / Global',
+              category: 'Startup',
+              job_type: 'Full-time',
             });
           }
         }
       }
-    } catch {}
-  }
-
-  if (remotiveRes.status === 'fulfilled' && remotiveRes.value.ok) {
-    try {
-      const rData = await remotiveRes.value.json();
-      if (Array.isArray(rData.jobs)) {
-        for (const r of rData.jobs) {
-          combined.push({
-            id: Number(r.id) || Math.floor(Math.random() * 1000000),
-            title: r.title || 'Untitled Role',
-            company_name: r.company_name || 'Company',
-            description: r.description || '',
-            url: r.url || 'https://remotive.com',
-            location: r.candidate_required_location || 'Remote',
-            category: r.category || 'Remote',
-            job_type: r.job_type || 'Full-time',
-          });
-        }
-      }
-    } catch {}
-  }
+    }
+  } catch {}
 
   return new Response(JSON.stringify({ jobs: combined }), {
     status: 200,
