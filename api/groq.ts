@@ -16,14 +16,13 @@ export default async function handler(req: any, res: any) {
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: 'openai/gpt-oss-120b',
+        model: 'llama-3.1-8b-instant',
         temperature: 0.7,
-        response_format: { type: 'json_object' },
         messages: [
           {
             role: 'system',
             content:
-              'Output ONLY a JSON object with a "jobs" array of 15 realistic job postings matching the user search query. Each item must have: "title", "company_name", "location", "job_type", "category", and "description" (3-4 detailed sentences with responsibilities and required skills).',
+              'Output ONLY a raw JSON object with a "jobs" array of 15 realistic job postings matching the user search query. Each item must have: "title", "company_name", "location", "job_type", "category", and "description" (3-4 detailed sentences with responsibilities and required skills). Do not wrap in markdown.',
           },
           {
             role: 'user',
@@ -35,7 +34,9 @@ export default async function handler(req: any, res: any) {
 
     const rawText = await groqRes.text();
     res.setHeader('Content-Type', 'application/json');
-    return res.status(groqRes.status).send(rawText || '{"error":"Empty Groq response"}');
+    return res.status(groqRes.status).send(
+      rawText || JSON.stringify({ error: `Groq status ${groqRes.status} at ${groqRes.url}` })
+    );
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Proxy error' });
   }
