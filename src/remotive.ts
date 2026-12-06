@@ -37,7 +37,7 @@ export function buildJobText(job: RemoteJob): string {
 }
 
 export async function searchRemoteJobs(query: string, signal: AbortSignal): Promise<RemoteJob[]> {
-  const pages =;
+  const pages = Array.from({ length: 3 }, (_, i) => i + 1);
   const responses = await Promise.all(
     pages.map((page) =>
       fetch(`https://arbeitnow.com{page}`, { signal })
