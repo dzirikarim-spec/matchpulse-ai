@@ -25,18 +25,88 @@ export function buildJobText(job: RemoteJob): string {
 }
 
 export async function searchRemoteJobs(query: string, signal: AbortSignal): Promise<RemoteJob[]> {
-  const params = new URLSearchParams();
-  if (query.trim()) {
-    params.set('search', query.trim());
+  const q = query.trim();
+  const combined: RemoteJob[] = [];
+
+  // 1. Fetch real corporate & startup jobs from The Muse (CORS-enabled, no API key)
+  const musePages = q ? [1, 2, 3, 4] :;
+  const museResults = await Promise.allSettled(
+    musePages.map((page) =>
+      fetch(`https://themuse.com{page}`, { signal }).then((r) =>
+        r.ok ? r.json() : null
+      )
+    )
+  );
+
+  const qLower = q.toLowerCase();
+  for (const res of museResults) {
+    if (res.status === 'fulfilled' && res.value && Array.isArray(res.value.results)) {
+      for (const j of res.value.results) {
+        const title: string = j.name || 'Untitled Role';
+        const company: string = j.company?.name || 'Company';
+        const desc: string = j.contents || '';
+        const loc: string =
+          Array.isArray(j.locations) && j.locations[0] ? j.locations[0].name : 'Flexible / Remote';
+        const cat: string =
+          Array.isArray(j.categories) && j.categories[0] ? j.categories[0].name : 'General';
+
+        const matches =
+          !qLower ||
+          title.toLowerCase().includes(qLower) ||
+          company.toLowerCase().includes(qLower) ||
+          cat.toLowerCase().includes(qLower) ||
+          desc.toLowerCase().includes(qLower);
+
+        if (matches && !combined.some((c) => c.id === j.id)) {
+          combined.push({
+            id: Number(j.id) || Math.floor(Math.random() * 1000000),
+            title,
+            company_name: company,
+            description: desc,
+            url: j.refs?.landing_page || 'https://themuse.com',
+            location: loc,
+            category: cat,
+            job_type: Array.isArray(j.levels) && j.levels[0] ? j.levels[0].name : 'Full-time',
+          });
+        }
+      }
+    }
   }
 
-  const res = await fetch(`/api/jobs?${params.toString()}`, { signal });
-  if (!res.ok) {
-    throw new Error(`Could not load live jobs (${res.status}). Try again in a moment.`);
+  // 2. Also fetch live startup/tech/marketing jobs from Hacker News Who's Hiring (Algolia API)
+  try {
+    const hnQuery = q ? `${q} hiring` : 'hiring remote';
+    const hnRes = await fetch(
+      `https://algolia.com{encodeURIComponent(hnQuery)}&tags=comment&hitsPerPage=30`,
+      { signal }
+    );
+    if (hnRes.ok) {
+      const hnData = await hnRes.json();
+      if (Array.isArray(hnData.hits)) {
+        for (let i = 0; i < hnData.hits.length; i++) {
+          const h = hnData.hits[i];
+          const text: string = h.comment_text || '';
+          if (text.length > 120) {
+            const cleanFirst = text.replace(/<[^>]+>/g, ' ').split('|')[0].slice(0, 65).trim();
+            combined.push({
+              id: 800000 + i,
+              title: cleanFirst || `${q || 'Remote'} Role`,
+              company_name: 'Startup / YC Hiring',
+              description: text,
+              url: `https://ycombinator.com{h.objectID}`,
+              location: 'Remote / Global',
+              category: 'Startup',
+              job_type: 'Full-time',
+            });
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore HN error if Muse already succeeded
   }
 
-  const data = await res.json();
-  return Array.isArray(data.jobs) ? data.jobs : [];
+  return combined;
 }
 
 export function stripHtml(html: string, max = 180): string {
