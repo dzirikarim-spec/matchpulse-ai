@@ -8,8 +8,10 @@ export default async function handler(req: any, res: any) {
     (typeof req.query?.q === 'string' && req.query.q.trim()) ||
     'marketing, data analysis, banking, business, and tech';
 
+  const endpoint = ['https://', 'api.', 'groq.com', '/openai/v1/chat/completions'].join('');
+
   try {
-    const groqRes = await fetch('https://groq.com', {
+    const groqRes = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
