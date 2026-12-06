@@ -1,10 +1,8 @@
-export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const query = (searchParams.get('search') || '').trim();
-
+export default async function handler(req: any, res: any) {
+  const query = typeof req.query?.search === 'string' ? req.query.search.trim() : '';
   const combined: any[] = [];
 
-  // Source 1: The Muse Public Jobs API (No key needed, works from Vercel, Marketing/Business/Tech/Data)
+  // Source 1: The Muse Public Jobs API (Marketing, Business, Data, Tech, Finance)
   try {
     const museUrl = query
       ? `https://themuse.com{encodeURIComponent(
@@ -31,7 +29,6 @@ export async function GET(request: Request) {
       }
     }
 
-    // Also fetch general page 1 & 2 and filter by keyword if category didn't match
     if (query && combined.length < 10) {
       const [p1, p2] = await Promise.all([
         fetch('https://themuse.com'),
@@ -93,11 +90,5 @@ export async function GET(request: Request) {
     }
   } catch {}
 
-  return new Response(JSON.stringify({ jobs: combined }), {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/json',
-      'Cache-Control': 's-maxage=300, stale-while-revalidate',
-    },
-  });
+  res.status(200).json({ jobs: combined });
 }
