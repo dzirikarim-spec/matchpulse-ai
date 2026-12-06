@@ -25,45 +25,15 @@ export function buildJobText(job: RemoteJob): string {
 }
 
 export async function searchRemoteJobs(query: string, signal: AbortSignal): Promise<RemoteJob[]> {
-  const offsets = Array.from({ length: 4 }, (_, i) => i * 50);
-  const responses = await Promise.allSettled(
-    offsets.map((offset) =>
-      fetch(`https://himalayas.app{offset}`, { signal }).then((r) =>
-        r.ok ? r.json() : null
-      )
-    )
-  );
+  const params = new URLSearchParams();
+  if (query.trim()) params.set('search', query.trim());
 
-  const allJobs: any[] = [];
-  for (const res of responses) {
-    if (res.status === 'fulfilled' && res.value && Array.isArray(res.value.jobs)) {
-      allJobs.push(...res.value.jobs);
-    }
+  const res = await fetch(`/api/jobs?${params.toString()}`, { signal });
+  if (!res.ok) {
+    throw new Error(`Could not load live jobs (${res.status}).`);
   }
-
-  const q = query.trim().toLowerCase();
-  const filtered = q
-    ? allJobs.filter((j) => {
-        const hay = `${j.title || ''} ${j.companyName || ''} ${j.excerpt || ''} ${
-          Array.isArray(j.categories) ? j.categories.join(' ') : ''
-        }`.toLowerCase();
-        return hay.includes(q);
-      })
-    : allJobs;
-
-  return filtered.map((j, idx) => ({
-    id: idx + 1,
-    title: j.title || 'Untitled Role',
-    company_name: j.companyName || 'Company',
-    description: j.description || j.excerpt || '',
-    url: j.applicationLink || j.guid || 'https://himalayas.app',
-    location:
-      Array.isArray(j.locationRestrictions) && j.locationRestrictions.length > 0
-        ? j.locationRestrictions.join(', ')
-        : 'Remote (Worldwide)',
-    category: Array.isArray(j.categories) && j.categories[0] ? j.categories[0] : 'Remote',
-    job_type: j.employmentType || 'Full-time',
-  }));
+  const data = await res.json();
+  return Array.isArray(data.jobs) ? data.jobs : [];
 }
 
 export function stripHtml(html: string, max = 180): string {
