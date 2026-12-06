@@ -9,16 +9,16 @@ export interface RemoteJob {
   job_type?: string;
 }
 
-interface ArbeitnowJob {
-  slug: string;
-  company_name: string;
-  title: string;
-  description: string;
-  remote: boolean;
+interface JobicyJob {
+  id: number;
   url: string;
-  tags: string[];
-  job_types: string[];
-  location: string;
+  jobTitle: string;
+  companyName: string;
+  jobIndustry: string[];
+  jobType: string[];
+  jobGeo: string;
+  jobExcerpt: string;
+  jobDescription: string;
 }
 
 export function buildJobText(job: RemoteJob): string {
@@ -29,7 +29,7 @@ export function buildJobText(job: RemoteJob): string {
     '',
     job.description
       .replace(/<[^>]+>/g, ' ')
-      .replace(/&[a-z]+;/gi, ' ')
+      .replace(/&[a-z#0-9]+;/gi, ' ')
       .replace(/[ \t]+/g, ' ')
       .trim(),
   ];
@@ -37,49 +37,35 @@ export function buildJobText(job: RemoteJob): string {
 }
 
 export async function searchRemoteJobs(query: string, signal: AbortSignal): Promise<RemoteJob[]> {
-  const pages = Array.from({ length: 3 }, (_, i) => i + 1);
-  const responses = await Promise.all(
-    pages.map((page) =>
-      fetch(`https://arbeitnow.com{page}`, { signal })
-    )
-  );
-
-  const okResponses = responses.filter((r) => r.ok);
-  if (okResponses.length === 0) {
-    throw new Error('Could not load live jobs right now. Try again in a moment.');
+  const params = new URLSearchParams({ count: '50' });
+  if (query.trim()) {
+    params.set('tag', query.trim());
   }
 
-  const payloads = await Promise.all(okResponses.map((r) => r.json()));
-  const rawJobs: ArbeitnowJob[] = payloads.flatMap((p) => (Array.isArray(p.data) ? p.data : []));
+  const res = await fetch(`https://jobicy.com{params.toString()}`, { signal });
+  if (!res.ok) {
+    throw new Error(`Could not load live jobs (${res.status}). Try again in a moment.`);
+  }
 
-  const q = query.trim().toLowerCase();
-  const filtered = q
-    ? rawJobs.filter(
-        (j) =>
-          j.title.toLowerCase().includes(q) ||
-          j.company_name.toLowerCase().includes(q) ||
-          j.location.toLowerCase().includes(q) ||
-          (Array.isArray(j.tags) && j.tags.some((t) => t.toLowerCase().includes(q))) ||
-          j.description.toLowerCase().includes(q)
-      )
-    : rawJobs;
+  const data = await res.json();
+  const jobs: JobicyJob[] = Array.isArray(data.jobs) ? data.jobs : [];
 
-  return filtered.map((j, idx) => ({
-    id: idx + 1,
-    title: j.title,
-    company_name: j.company_name,
-    description: j.description,
+  return jobs.map((j) => ({
+    id: j.id,
+    title: j.jobTitle,
+    company_name: j.companyName,
+    description: j.jobDescription || j.jobExcerpt || '',
     url: j.url,
-    location: j.remote ? `Remote (${j.location})` : j.location,
-    category: Array.isArray(j.tags) && j.tags.length > 0 ? j.tags[0] : 'General',
-    job_type: Array.isArray(j.job_types) && j.job_types.length > 0 ? j.job_types[0] : 'Full-time',
+    location: j.jobGeo || 'Remote',
+    category: Array.isArray(j.jobIndustry) && j.jobIndustry.length > 0 ? j.jobIndustry[0] : 'Remote',
+    job_type: Array.isArray(j.jobType) && j.jobType.length > 0 ? j.jobType[0] : 'Full-time',
   }));
 }
 
 export function stripHtml(html: string, max = 180): string {
   const text = html
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&[a-z]+;/gi, ' ')
+    .replace(/&[a-z#0-9]+;/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   return text.length > max ? `${text.slice(0, max).trimEnd()}...` : text;
