@@ -20,40 +20,60 @@ export function buildJobText(job: RemoteJob): string {
   return parts.filter((p, i) => p || i === 0).join('\n');
 }
 
+function getGroqKey(): string {
+  const envKey = (import.meta.env.VITE_GROQ_API_KEY || '').trim();
+  if (envKey) return envKey;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      const val = k ? (localStorage.getItem(k) || '').trim() : '';
+      if (val.startsWith('gsk_')) return val;
+    }
+  } catch {}
+  return '';
+}
+
 export async function searchRemoteJobs(query: string, signal: AbortSignal): Promise<RemoteJob[]> {
-  const apiKey = (import.meta.env.VITE_GROQ_API_KEY || '').trim();
+  const apiKey = getGroqKey();
   if (!apiKey) {
-    throw new Error('Missing VITE_GROQ_API_KEY in Vercel Environment Variables.');
+    throw new Error('No Groq API key found. Enter your gsk_ key on the main page or add VITE_GROQ_API_KEY in Vercel.');
   }
 
-  const topic = query.trim() || 'trending remote jobs across marketing, data, business, and tech';
+  const topic = query.trim() || 'marketing, data analysis, banking, business, and tech';
 
-  const res = await fetch('https://groq.com', {
-    method: 'POST',
-    signal,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: 'openai/gpt-oss-120b',
-      temperature: 0.8,
-      messages: [
-        {
-          role: 'system',
-          content:
-            'Return ONLY a valid JSON object with a "jobs" array of 15 realistic, diverse job postings matching the search query. Each item must include: "title" (string), "company_name" (string), "location" (string), "job_type" (string), "category" (string), and "description" (string, 3-4 detailed sentences with responsibilities and required skills). Output raw JSON only.',
-        },
-        {
-          role: 'user',
-          content: `Generate 15 realistic job postings matching: "${topic}"`,
-        },
-      ],
-    }),
-  });
+  let res: Response;
+  try {
+    res = await fetch('https://groq.com', {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: 'openai/gpt-oss-120b',
+        temperature: 0.7,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content:
+              'Output ONLY a JSON object with a "jobs" array of 15 realistic job postings matching the user search query. Each item must have: "title", "company_name", "location", "job_type", "category", and "description" (3-4 detailed sentences with responsibilities and required skills).',
+          },
+          {
+            role: 'user',
+            content: `Generate 15 realistic job postings for: "${topic}"`,
+          },
+        ],
+      }),
+    });
+  } catch (err: any) {
+    throw new Error(`Network blocked reaching Groq (${err?.message || 'Failed to fetch'}). Check VPN/ad-blocker.`);
+  }
 
   if (!res.ok) {
-    throw new Error(`Job search error (${res.status}). Check your Groq API key in Vercel.`);
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Groq API error ${res.status}: ${errText.slice(0, 120)}`);
   }
 
   const data = await res.json();
