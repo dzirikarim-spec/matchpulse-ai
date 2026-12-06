@@ -41,7 +41,7 @@ export async function searchRemoteJobs(query: string, signal: AbortSignal): Prom
     title: j.title || 'Specialist Role',
     company_name: j.company_name || 'Global Company',
     description: j.description || '',
-    url: `https://linkedin.com{encodeURIComponent(j.title || topic || 'Jobs')}`,
+   url: 'https://google.com' + encodeURIComponent(j.title || topic || 'Jobs'),
     location: j.location || 'Remote / Hybrid',
     category: j.category || 'General',
     job_type: j.job_type || 'Full-time',
