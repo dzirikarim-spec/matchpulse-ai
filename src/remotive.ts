@@ -9,18 +9,6 @@ export interface RemoteJob {
   job_type?: string;
 }
 
-interface JobicyJob {
-  id: number;
-  url: string;
-  jobTitle: string;
-  companyName: string;
-  jobIndustry: string[];
-  jobType: string[];
-  jobGeo: string;
-  jobExcerpt: string;
-  jobDescription: string;
-}
-
 export function buildJobText(job: RemoteJob): string {
   const parts = [
     `${job.title} — ${job.company_name}`,
@@ -37,29 +25,18 @@ export function buildJobText(job: RemoteJob): string {
 }
 
 export async function searchRemoteJobs(query: string, signal: AbortSignal): Promise<RemoteJob[]> {
-  const params = new URLSearchParams({ count: '50' });
+  const params = new URLSearchParams();
   if (query.trim()) {
-    params.set('tag', query.trim());
+    params.set('search', query.trim());
   }
 
-  const res = await fetch(`https://jobicy.com{params.toString()}`, { signal });
+  const res = await fetch(`/api/jobs?${params.toString()}`, { signal });
   if (!res.ok) {
     throw new Error(`Could not load live jobs (${res.status}). Try again in a moment.`);
   }
 
   const data = await res.json();
-  const jobs: JobicyJob[] = Array.isArray(data.jobs) ? data.jobs : [];
-
-  return jobs.map((j) => ({
-    id: j.id,
-    title: j.jobTitle,
-    company_name: j.companyName,
-    description: j.jobDescription || j.jobExcerpt || '',
-    url: j.url,
-    location: j.jobGeo || 'Remote',
-    category: Array.isArray(j.jobIndustry) && j.jobIndustry.length > 0 ? j.jobIndustry[0] : 'Remote',
-    job_type: Array.isArray(j.jobType) && j.jobType.length > 0 ? j.jobType[0] : 'Full-time',
-  }));
+  return Array.isArray(data.jobs) ? data.jobs : [];
 }
 
 export function stripHtml(html: string, max = 180): string {
