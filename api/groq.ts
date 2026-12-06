@@ -9,17 +9,23 @@ export default async function handler(req: any, res: any) {
   }
 
   try {
+    const payload = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
     const groqRes = await fetch('https://groq.com', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify(req.body),
+      body: payload,
     });
 
-    const data = await groqRes.json();
-    return res.status(groqRes.status).json(data);
+    const rawText = await groqRes.text();
+    if (!rawText) {
+      return res.status(groqRes.status || 502).json({ error: `Empty response from Groq (status ${groqRes.status})` });
+    }
+
+    res.setHeader('Content-Type', 'application/json');
+    return res.status(groqRes.status).send(rawText);
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Proxy error' });
   }
